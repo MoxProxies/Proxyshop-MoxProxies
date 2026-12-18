@@ -177,6 +177,157 @@ Photoshop._get_application_object = lambda self, versions=None: with_application
 
 
 """
+* Dynamic Dispatch Support
+"""
+
+
+PS_METHOD_NAMES: tuple[str, ...] = (
+    'Flatten', 'add', 'adjustBrightnessContrast', 'adjustColorBalance', 'adjustCurves',
+    'adjustLevels', 'apply', 'applyAddNoise', 'applyAverage', 'applyBlur', 'applyBlurMore',
+    'applyClouds', 'applyCustomFilter', 'applyDeInterlace', 'applyDespeckle',
+    'applyDifferenceClouds', 'applyDiffuseGlow', 'applyDisplace', 'applyDustAndScratches',
+    'applyGaussianBlur', 'applyGlassEffect', 'applyHighPass', 'applyLensBlur',
+    'applyLensFlare', 'applyMaximum', 'applyMedianNoise', 'applyMinimum', 'applyMotionBlur',
+    'applyNTSC', 'applyOceanRipple', 'applyOffset', 'applyPinch', 'autoCount', 'batch',
+    'changeMode', 'charIDToTypeID', 'clear', 'close', 'contract', 'convertProfile',
+    'convertToShape', 'copy', 'createPath', 'crop', 'cut', 'delete', 'deleteMeasurements',
+    'deselect', 'doAction', 'doJavaScript', 'duplicate', 'erase', 'eraseCustomOptions',
+    'executeAction', 'executeActionGet', 'expand', 'export', 'exportMeasurements', 'feather',
+    'featureEnabled', 'fill', 'fromStream', 'getBoolean', 'getClass', 'getContainer',
+    'getCustomOptions', 'getData', 'getDesiredClass', 'getDouble', 'getEnumeratedType',
+    'getEnumeratedValue', 'getEnumerationType', 'getEnumerationValue', 'getForm',
+    'getIdentifier', 'getIndex', 'getInteger', 'getKey', 'getLargeInteger', 'getList',
+    'getObjectType', 'getObjectValue', 'getPath', 'getReference', 'getString', 'getType',
+    'getUnitDoubleType', 'getUnitDoubleValue', 'grow', 'hasKey', 'invert', 'isEqual',
+    'isQuicktimeAvailable', 'item', 'link', 'load', 'makeWorkPath', 'merge',
+    'mergeVisibleLayers', 'move', 'open', 'openDialog', 'posterize', 'printOneCopy', 'purge',
+    'putBoolean', 'putClass', 'putCustomOptions', 'putData', 'putDouble', 'putEnumerated',
+    'putIdentifier', 'putIndex', 'putInteger', 'putLargeInteger', 'putList', 'putName',
+    'putObject', 'putOffset', 'putPath', 'putProperty', 'putReference', 'putString',
+    'putUnitDouble', 'rasterize', 'rasterizeAllLayers', 'recapture', 'recordMeasurements',
+    'refresh', 'remove', 'removeAll', 'resetfromComp', 'resize', 'resizeBoundary',
+    'resizeImage', 'revealAll', 'rotate', 'rotateBoundary', 'save', 'saveAs', 'select',
+    'selectBorder', 'similar', 'smooth', 'splitChannels', 'store', 'stringIDToTypeID',
+    'stroke', 'toSteadm', 'toolSupportsBrushes', 'toolSupportsPresets', 'translate',
+    'translateBoundary', 'trap', 'trim', 'typeIDToCharID', 'typeIDToStringID', 'unlink')
+
+
+def flag_photoshop_methods(obj: Any) -> Any:
+    """Tells `comtypes` which of a COM object's names are methods rather than properties.
+
+    Notes:
+        `comtypes` reads a type library to tell a method from a property. Photoshop
+        doesn't always provide one, and `comtypes` then falls back to a dispatch which
+        guesses: it fetches the name as a property, and treats the name as a method only
+        if that fails in one of a few specific ways. Photoshop runs the method with no
+        arguments instead, so the guess lands anywhere between an exception and a quiet
+        `None`, which fails later as:
+
+            TypeError: 'NoneType' object is not callable
+
+        `photoshop-python-api` flags the methods it knows about, but a class only flags
+        its own, and the lists have holes: `ArtLayer` never flags `resize`, `rotate` or
+        `translate`, all of which this project calls. Flagging every known name on every
+        object closes the holes, and is safe to do: an unknown name still fails on
+        `IDispatch::GetIDsOfNames` before the flag is ever consulted.
+
+    Args:
+        obj: COM object, or anything else, in which case nothing is done.
+
+    Returns:
+        The object it was given.
+    """
+    if isinstance(obj, FullyDynamicDispatch):
+        with suppress(Exception):
+            obj._FlagAsMethod(*PS_METHOD_NAMES)
+    return obj
+
+
+_dynamic_dispatch_init = FullyDynamicDispatch.__init__
+
+
+def _init_dynamic_dispatch(self: FullyDynamicDispatch, *args, **kwargs) -> None:
+    """Creates a guessing dispatch, with Photoshop's methods already flagged.
+
+    Notes:
+        Every COM object `comtypes` hands back passes through here. A dispatch returned
+        from a call is built by the VARIANT conversion in `comtypes.automation`, which
+        routes it through `comtypes.client.dynamic.Dispatch`, so an ActionDescriptor
+        returned by `executeActionGet` arrives the same way the application object does.
+
+        That makes this the one place where every object can be told which of its names
+        are methods. Flagging objects individually can't cover the ones which are never
+        wrapped, e.g.:
+
+            desc = APP.executeActionGet(ref)
+            layer_fx = desc.getObjectValue(sID('layerEffects'))
+
+        Both descriptors are raw COM objects, and `getObjectValue` would be fetched as
+        a property on the first of them.
+
+        This applies to every COM object in the process, not just Photoshop's, which is
+        the right trade here: Photoshop is the only COM server this app talks to.
+    """
+    _dynamic_dispatch_init(self, *args, **kwargs)
+    flag_photoshop_methods(self)
+
+
+FullyDynamicDispatch.__init__ = _init_dynamic_dispatch
+
+
+def _eval_javascript(
+    self: Photoshop,
+    javascript: str,
+    Arguments: Any = None,
+    ExecutionMode: Any = None
+) -> str:
+    """Instructs Photoshop to execute JavaScript code.
+
+    Notes:
+        Replaces the `photoshop-python-api` implementation, which fails outright on any
+        install where `comtypes` falls back to its fully dynamic dispatch, i.e. wherever
+        the type information above couldn't be supplied either.
+
+        Without a type library that dispatch can't tell a method from a property, so it
+        fetches the name as a property first. Photoshop then
+        runs `doJavaScript` with no arguments and reports it as a plain 'Exception
+        occurred', which `comtypes` doesn't recognise as 'that name is a method', so it
+        raises instead of calling it:
+
+            Illegal argument - argument 1
+            - Required value is missing
+
+        `photoshop-python-api` works around this by flagging the methods it knows about,
+        but only on the object it was handed. Every child object, e.g. a Document, builds
+        a second Application object of its own, and that is the one this method calls, so
+        it is never flagged. The flag is applied here instead, where the object in use is
+        known.
+
+        Omitted arguments are left out of the call rather than passed as `None`, which
+        `comtypes` sends as a COM null, not as an absent value.
+
+    Args:
+        javascript: JavaScript code to execute.
+        Arguments: Arguments to pass to the code, if any.
+        ExecutionMode: Debugging mode to execute the code with, if any.
+
+    Returns:
+        Result of the executed JavaScript code.
+    """
+    executor = self.adobe if self._has_parent else self.app
+    if isinstance(executor, FullyDynamicDispatch):
+        executor._FlagAsMethod('doJavaScript')
+    args = [n for n in (Arguments, ExecutionMode) if n is not None]
+    return executor.doJavaScript(javascript, *args)
+
+
+# Replace the implementation on the base class, covering every Photoshop object which
+# inherits it, e.g. `Document.activeLayer` asks Photoshop for the active layer's type
+# this way on every single lookup
+Photoshop.eval_javascript = _eval_javascript
+
+
+"""
 * Util Classes
 """
 
