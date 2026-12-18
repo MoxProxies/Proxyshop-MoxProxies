@@ -2,6 +2,7 @@
 * Load Global Application State
 """
 # Standard Library Imports
+from contextlib import suppress
 import sys
 
 # Third Party Imports
@@ -19,6 +20,26 @@ from src.utils.adobe import PhotoshopHandler
 * Globally Loaded Objects
 """
 
+
+def get_app_version() -> str:
+    """Returns the app's version string.
+
+    Notes:
+        Read from the project file, which a release build copies beside the executable.
+        A build which failed to copy it should report an unknown version rather than
+        refuse to start, which is what a missing file did before:
+
+            Failed to execute script 'main' due to unhandled exception:
+            Data file does not exist: ...\\dist\\pyproject.toml
+
+    Returns:
+        Version string, or '0.0.0' if the project file can't be read.
+    """
+    with suppress(Exception):
+        return get_project_version(PATH.PROJECT_FILE)
+    return '0.0.0'
+
+
 # Global environment object (dynaconf)
 ENV = AppEnvironment(
     envvar_prefix='PROXYSHOP',
@@ -31,7 +52,7 @@ ENV = AppEnvironment(
         Validator('HEADLESS', cast=bool, default=False),
         Validator('DEV_MODE', cast=bool, default=bool(not hasattr(sys, '_MEIPASS'))),
         Validator('TEST_MODE', cast=bool, default=False),
-        Validator('VERSION', cast=str, default=get_project_version(PATH.PROJECT_FILE)),
+        Validator('VERSION', cast=str, default=get_app_version()),
         Validator('FORCE_RELOAD', cast=bool, default=False)
     ],
     apply_default_on_none=True
