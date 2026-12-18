@@ -20,12 +20,18 @@ import types
 from typing import Any
 
 # Third Party
+import re
 import yaml
 
 REPO = Path(__file__).parents[1]
 INIT = REPO / 'src' / '__init__.py'
 DIST = REPO / 'src' / 'data' / 'build' / 'dist.yml'
 PROJECT = REPO / 'pyproject.toml'
+CHANGELOG = REPO / 'CHANGELOG.md'
+GUI = REPO / 'src' / 'gui' / 'app.py'
+
+# This fork's repository, which the update check must ask about
+REPOSITORY = 'MoxProxies/Proxyshop-MoxProxies'
 
 
 def load_get_app_version(reader: Any) -> Any:
@@ -104,3 +110,55 @@ def test_the_version_helper_is_defined_before_it_is_used():
     assert defined < min(used), (
         f'get_app_version is defined on line {defined} but called on line {min(used)}, '
         f'which raises NameError while the module is being imported.')
+
+
+def get_declared_versions() -> list[str]:
+    """Collects every version declared in the project file.
+
+    Notes:
+        Parsed rather than loaded, because `tomllib` arrived in Python 3.11 and this
+        project supports 3.10.
+
+    Returns:
+        List of version strings, in the order they appear.
+    """
+    return re.findall(r'^version = "([^"]+)"', PROJECT.read_text(encoding='utf-8'), re.M)
+
+
+def test_the_declared_versions_agree():
+    """Poetry's version and commitizen's must match.
+
+    Notes:
+        They are written separately, so bumping one and not the other leaves the app
+        reporting a version no release was ever cut under.
+    """
+    versions = get_declared_versions()
+    assert versions, 'no version is declared in pyproject.toml'
+    assert len(set(versions)) == 1, (
+        f'pyproject.toml declares more than one version: {versions}')
+
+
+def test_the_changelog_covers_the_declared_version():
+    """The changelog's newest entry must name the version being shipped."""
+    version = get_declared_versions()[0]
+    first = CHANGELOG.read_text(encoding='utf-8').splitlines()[0]
+    assert first.startswith(f'## v{version} '), (
+        f'pyproject.toml declares {version}, but the changelog opens with: {first!r}')
+
+
+def test_the_update_check_asks_about_this_fork():
+    """Updates must be checked against this repository.
+
+    Notes:
+        The check compares this version against the newest release of whichever
+        repository it asks. Pointed at the project this was forked from, it compares
+        against releases this fork will never match, and reports every build as out
+        of date forever.
+    """
+    source = GUI.read_text(encoding='utf-8')
+    urls = re.findall(r'https://api\.github\.com/repos/([^/]+/[^/"]+)/releases', source)
+    assert urls, 'src/gui/app.py no longer checks for releases'
+    for repo in urls:
+        assert repo == REPOSITORY, (
+            f'The update check asks about {repo}, not {REPOSITORY}, so every build '
+            f'of this fork reports itself out of date.')
