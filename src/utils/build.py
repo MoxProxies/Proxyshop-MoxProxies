@@ -4,6 +4,8 @@
 # Standard Library
 import os
 import ast
+import subprocess
+import sys
 import zipfile
 from contextlib import suppress
 from glob import glob
@@ -173,10 +175,20 @@ def clear_build_files(clear_dist: bool = True) -> None:
     Args:
         clear_dist: Remove previous dist directory if True, otherwise skip.
     """
-    # Run pyclean on main directory and venv
-    os.system("pyclean -v .")
+    # Run pyclean on main directory and venv, through the interpreter running this
+    # build rather than by name, which only resolves when its scripts are on PATH
+    targets = ['.']
     if os.path.exists(os.path.join(SRC, '.venv')):
-        os.system("pyclean -v .venv")
+        targets.append('.venv')
+    for target in targets:
+        result = subprocess.run(
+            [sys.executable, '-m', 'pyclean', '-v', target],
+            capture_output=True, text=True)
+        if result.returncode:
+            # Caches left behind don't invalidate the build, so report and carry on
+            print(f"Could not clean caches in '{target}', continuing anyway. "
+                  f"Install it with: poetry install --with dev")
+            break
 
     # Remove build directory
     with suppress(Exception):

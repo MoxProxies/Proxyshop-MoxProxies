@@ -25,6 +25,8 @@ copy:
         files:
         - ['LICENSE.md']
         - ['README.md']
+        # Read at startup to resolve the app version, see `src/__init__.py`
+        - ['pyproject.toml']
 
     # Copy data directory
     data:
