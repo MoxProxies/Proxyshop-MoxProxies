@@ -38,7 +38,8 @@ from omnitils.files import load_data_file
 # Local Imports
 from src._state import AppConstants, AppEnvironment, PATH
 from src._config import AppConfig
-from src.console import get_bullet_points, msg_bold, msg_error, msg_info, msg_success, msg_warn
+from src.console import (
+    get_bullet_points, msg_bold, msg_error, msg_info, msg_italics, msg_success, msg_warn)
 from src.enums.mtg import layout_map_types
 from src.gui.console import GUIConsole, ConsoleOutput
 from src.gui.popup.settings import SettingsPopup
@@ -406,6 +407,38 @@ class ProxyshopGUIApp(App):
     """
 
     @render_process_wrapper
+    @staticmethod
+    def describe_missing_templates() -> str:
+        """Explains where templates are read from and how to install them.
+
+        Notes:
+            Templates are resolved against the working directory, so a shortcut or a
+            terminal pointed at a second clone finds none of them and every card fails
+            before Photoshop is involved. Naming the directory and what is in it tells
+            the two cases apart: an empty folder means nothing is installed, a folder
+            which isn't the one expected means the app was launched from elsewhere.
+
+        Returns:
+            Message describing the templates directory and how to populate it.
+        """
+        installed = []
+        with suppress(Exception):
+            installed = [
+                p for p in PATH.TEMPLATES.iterdir()
+                if p.suffix.lower() in ('.psd', '.psb')]
+        return '\n'.join([
+            msg_bold('Templates are read from:'),
+            f'  {PATH.TEMPLATES}',
+            f'  {len(installed)} template file(s) found there.',
+            '',
+            msg_bold('To install them:'),
+            "  Press 'Update Templates' and download the ones you need,",
+            '  or copy the .psd files into the folder above.',
+            '',
+            msg_italics(
+                'That folder follows the working directory, so launching from a '
+                'different copy of the project will find a different set.')])
+
     def render_all(self, target: bool = False, files: Optional[list[Path]] = None) -> None:
         """Render cards using all images located in the art folder.
 
@@ -435,6 +468,7 @@ class ProxyshopGUIApp(App):
         # Remove failed strings
         layouts: dict[str, dict[str, list[NormalLayout]]] = {}
         failed: list[str] = []
+        missing: set[str] = set()
         for c in cards:
 
             # Add failed card
@@ -444,10 +478,12 @@ class ProxyshopGUIApp(App):
 
             # Assign card as failure if template isn't installed
             if not temps[c.card_class]['object'].is_installed:
+                missing.add(str(temps[c.card_class]['object'].path_psd))
                 failed.append(msg_error(
                     msg=c.display_name,
                     reason=f"Template '{temps[c.card_class]['name']}' with type "
-                           f"'{c.card_class}' is not installed!"))
+                           f"'{c.card_class}' is not installed, no file at "
+                           f"{temps[c.card_class]['object'].path_psd}"))
                 continue
 
             # Map card to its template path and layout type
@@ -461,9 +497,14 @@ class ProxyshopGUIApp(App):
             # If all failed alert the user and cancel
             failure_list = '\n'.join(failed)
             if not layouts:
-                return self.console.update(
-                    f"\n{msg_bold(msg_error('Failed to render all cards!'))}"
-                    f"\n{failure_list}")
+                # Nothing was sent to Photoshop, so say so rather than report a render
+                # which never started, and say what to do about it
+                headline = msg_error('No cards could be rendered.')
+                report = f"\n{msg_bold(headline)}\n{failure_list}"
+                if missing:
+                    report += f"\n\n{self.describe_missing_templates()}"
+                self.console.log_message(report)
+                return self.console.update(report)
 
             # Let the user choose to continue if only some failed
             if not self.console.error(

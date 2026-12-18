@@ -5,7 +5,9 @@ CONSOLE MODULES
 import os
 import time
 import traceback
+from contextlib import suppress
 from functools import cached_property
+from re import compile as compile_pattern
 from threading import Thread, Event, Lock
 from typing import Optional, Any
 from datetime import datetime as dt
@@ -146,6 +148,28 @@ class GUIConsole(BoxLayout):
             log.write(f"> {self.time}\n")
             log.write("============================================================================\n")
             traceback.print_exception(error, file=log)  # noqa
+
+    def log_message(self, msg: str, log_file: str = "error.txt") -> None:
+        """Record a message in the log file, for a failure which raised nothing.
+
+        Notes:
+            A failure the app handles itself, e.g. finding no installed template to
+            render with, leaves no traceback and so never reached the log. The console
+            output is the only record, which is gone once the window is closed, so
+            'check the log' turns up nothing for the failures users hit most.
+
+        Args:
+            msg: Message to record. Console colour tags are stripped.
+            log_file: Text file to record the message in.
+        """
+        path = PATH.LOGS / log_file
+        with suppress(Exception):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "a", encoding="utf-8") as log:
+                log.write("============================================================================\n")
+                log.write(f"> {self.time}\n")
+                log.write("============================================================================\n")
+                log.write(strip_color_tags(msg) + "\n")
 
     def clear(self) -> None:
         """Clear the console output."""
@@ -347,6 +371,22 @@ class GUIConsole(BoxLayout):
         # Kill the thread and notify
         thr.set()
         self.update(self.message_cancel)
+
+
+# Console markup, which belongs on screen rather than in a log file
+COLOR_TAGS = compile_pattern(r'\[/?(?:b|i|color)(?:=[^]]*)?]')
+
+
+def strip_color_tags(msg: str) -> str:
+    """Removes console markup from a message.
+
+    Args:
+        msg: Message which may carry colour tags.
+
+    Returns:
+        The message as plain text.
+    """
+    return COLOR_TAGS.sub('', msg)
 
 
 class ConsoleOutput(Label):
