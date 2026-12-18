@@ -1022,8 +1022,11 @@ class ProxyshopGUIApp(App):
             Return True if up to date, otherwise False.
         """
         with suppress(requests.RequestException, json.JSONDecodeError):
+            # This fork, not the project it was forked from, whose releases this
+            # will never match. With no release published the response carries no
+            # tag, and the check below falls back to reporting this build as current.
             response = requests.get(
-                "https://api.github.com/repos/MrTeferi/Proxyshop/releases/latest",
+                "https://api.github.com/repos/MoxProxies/Proxyshop-MoxProxies/releases/latest",
                 timeout=(3, 3))
             latest = response.json().get("tag_name", self.env.VERSION)
             return bool(parse(self.env.VERSION.lstrip('v')) >= parse(latest.lstrip('v')))

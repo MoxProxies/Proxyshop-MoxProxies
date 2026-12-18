@@ -1,3 +1,44 @@
+## v1.14.0 (2026-12-18)
+
+First release of the MoxProxies fork. Carries the upstream changes made after
+v1.13.2, which upstream never released, plus the work below.
+
+### Feat
+
+- **adobe**: Support Photoshop 2025, 2026, 2027 and future yearly releases, deriving the COM program ID from the release year rather than a fixed table
+- **layouts**: Hardcode the proxy artist, the printed set code, and the collector line for this fork
+- **tools**: Add `create_shortcut.ps1`, which creates a pinnable Start Menu shortcut that runs the app from the repository
+- **tools**: Add `check_photoshop_com.py`, which reports how `comtypes` is talking to Photoshop and can re-register a type library whose registration points at a file that no longer exists
+
+### Fix
+
+- **adobe**: Supply the Application type info Photoshop 2027 fails to provide
+- **adobe**: Flag Photoshop's methods on every COM object `comtypes` builds, so a method isn't read as a property where no type library can be loaded
+- **adobe**: Run JavaScript through a dispatch which knows `doJavaScript` is a method, and omit absent arguments rather than sending them as a COM null
+- **adobe**: Apply ruler and type units before every render
+- **helpers**: Resolve layer names without indexing collections by key, which only works on one of the two dispatch types
+- **helpers**: Unwrap a found layer by type instead of probing it with `getattr`, which a COM object answers by raising
+- **helpers**: Correct misspelled `charIDToTypeID` lookups, which killed the app during import
+- **templates**: Correct swapped `cast` arguments which dropped layer groups
+- **templates**: Fail with the layers it looked for when no art reference is found, rather than later on a missing attribute
+- **loader**: Stop template downloads failing before they start, and unpack the ones served from Google Drive
+- **loader**: Stop templates being renamed between launches
+- **gui**: Skip cards with uninstalled templates instead of crashing the render thread
+- **gui**: Call `supports_webp` instead of checking the bound method
+- **gui**: Check for updates against this fork rather than the project it was forked from
+- **commands**: Register the build command so `build app` runs
+- **build**: Ship the project file the app reads its version from, which no release build included
+- **logging**: Give the logger valid streams when launched windowless
+
+### Refactor
+
+- **adobe**: Move Photoshop version logic into a module which can be tested without Windows
+- Drop unused imports and locals, shadowed attributes, and f-strings which interpolate nothing
+
+### CI
+
+- Lint, byte-compile and test on every pull request, on Python 3.10 and 3.12
+
 ## v1.13.2 (2024-02-15)
 
 ### Feat

@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "proxyshop"
-version = "1.13.2"
+version = "1.14.0"
 description = "Photoshop automation tool for generating high quality Magic the Gathering card renders."
 authors = ["Investigamer <freethoughtleft@gmail.com>"]
 license = "MPL-2.0"
@@ -69,7 +69,7 @@ requires = ["poetry-core"]
 build-backend = "poetry.core.masonry.api"
 
 [tool.commitizen]
-version = "1.13.2"
+version = "1.14.0"
 encoding = "utf-8"
 changelog_start_rev = 'v1.2.0'
 tag_format = "v$major.$minor.$patch"
